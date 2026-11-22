@@ -198,3 +198,7 @@ https://cran.r-project.org/web/packages/NHANES/refman/NHANES.html
 Centers for Disease Control and Prevention. National Outbreak Reporting System public data, accessed through the `waterborne` dataset provided in the BST 260 project package.
 
 https://data.cdc.gov/api/v3/views/5xkq-dg7x/query.json
+
+## AI Assistance
+
+I used ChatGPT to assist with the writing of this proposal. The project ideas, research questions, and overall plan were developed by myself based on my previous projects and experience. I provided my initial ideas and wording, and ChatGPT helped me polish the English, improve the organization, and slightly expand some of the explanations to make them clearer and more complete. I reviewed and revised the final content to make sure it accurately reflects my own ideas and intentions.
