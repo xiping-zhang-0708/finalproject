@@ -3,7 +3,10 @@ title: "BST 260 Final Project Proposal"
 subtitle: "Prepared for the BST260 Teaching Team, Fall 2026"
 author: "Xiping Zhang"
 date: "2026-11-18"
-format: html
+format:
+  html:
+    embed-resources: true
+bibliography: refs.bib
 ---
 
 # Exploring Public Health Risks: Individual Health Indicators and Disease Outbreaks in the United States
@@ -30,15 +33,17 @@ Based on these interests, I would like to address two research questions, each f
 
 **How is body mass index (BMI) associated with systolic blood pressure among U.S. adults aged 20 and older, after adjusting for demographic and socioeconomic characteristics?**
 
-For this analysis, I will use BMI as the primary exposure variable and average systolic blood pressure as the outcome variable. I am interested in whether individuals with different BMI values tend to have different blood pressure levels and how this relationship changes after accounting for age, gender, race and ethnicity, and socioeconomic status.
+For this analysis, I will use BMI as the primary exposure variable and average systolic blood pressure as the outcome variable. Previous research using several population-based datasets, including NHANES, has found a positive association between BMI and blood pressure [@Wu2017]. I am interested in exploring whether a similar relationship can be observed in the dataset available to me and how this relationship changes after accounting for age, gender, race and ethnicity, and socioeconomic status.
 
-I would also like to examine whether the relationship between BMI and blood pressure is approximately linear and whether it differs across demographic groups.
+Another aspect that I find interesting is whether this relationship differs among individuals with different demographic characteristics. Previous research using NHANES data has suggested that the association between BMI and hypertension may vary across age groups [@Zhang2021]. With this in mind, I would also like to examine whether the relationship between BMI and systolic blood pressure is approximately linear and whether it differs across demographic groups, particularly among individuals of different ages.
 
 ### 2.2 Research Question 2: CDC Disease Outbreak Data
 
 **How is the primary mode of disease transmission associated with the number of reported illnesses per outbreak in the United States, after accounting for calendar year and geographic region?**
 
-For the second analysis, I will focus on reported foodborne and waterborne disease outbreaks. My main interest is to examine whether the number of reported illnesses per outbreak differs between these two transmission categories. I would also like to investigate how outbreak patterns change over time and whether geographic differences can help explain some of the observed variation.
+For the second analysis, I will focus on reported foodborne and waterborne disease outbreaks. Previous research using the National Outbreak Reporting System has examined the characteristics of disease outbreaks across different modes of transmission [@Wikswo2022].
+
+From my perspective, one interesting aspect of studying disease outbreaks is not only understanding how frequently they occur, but also how many people are affected by each outbreak. Therefore, I would like to focus more specifically on whether the number of reported illnesses per outbreak differs between foodborne and waterborne outbreaks. I am also interested in exploring how outbreak patterns change over time and whether geographic differences can help explain some of the observed variation.
 
 ### 2.3 Overall Objectives
 
@@ -199,6 +204,13 @@ Centers for Disease Control and Prevention. National Outbreak Reporting System p
 
 https://data.cdc.gov/api/v3/views/5xkq-dg7x/query.json
 
+## References
+
+::: {#refs}
+:::
+
 ## AI Assistance
 
 I used ChatGPT to assist with the writing of this proposal. The project ideas, research questions, and overall plan were developed by myself based on my previous projects and experience. I provided my initial ideas and wording, and ChatGPT helped me polish the English, improve the organization, and slightly expand some of the explanations to make them clearer and more complete. I reviewed and revised the final content to make sure it accurately reflects my own ideas and intentions.
+
+I also used ChatGPT during the revision process to help me identify relevant academic references, understand the BibTeX citation format, and incorporate the references into my existing proposal.
