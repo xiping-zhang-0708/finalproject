@@ -15,7 +15,7 @@ Suggests: knitr, testthat, rmarkdown, pkgdown
 License: Artistic-2.0
 VignetteBuilder: quarto
 Encoding: UTF-8
-URL: https://github.com/xiping-zhang-0708/finalproject
+URL: https://xiping-zhang-0708.github.io/finalproject/, https://github.com/xiping-zhang-0708/finalproject
 BugReports: https://github.com/xiping-zhang-0708/finalproject/issues
 Config/roxygen2/version: 8.1.1
 Roxygen: list(markdown=TRUE)
