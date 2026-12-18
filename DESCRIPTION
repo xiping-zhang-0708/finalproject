@@ -6,13 +6,29 @@ Authors@R:
            family = "Zhang",
            role = c("aut", "cre"),
            email = "xiping.zhang@hsph.harvard.edu")
-Description: This package is developed for the BST 260 final project.
-    It provides functions and data for statistical analysis and
-    visualization. The project also includes documentation and
-    reproducible examples to demonstrate the analysis.
+Description: Reproducible analyses of public health datasets,
+    examining the association between body mass index and systolic
+    blood pressure using NHANES data and comparing reported illness
+    counts across foodborne and waterborne disease outbreaks.
+    The accompanying vignettes include exploratory data analysis,
+    regression modeling, statistical inference, model diagnostics,
+    and sensitivity analyses.
 Depends: R (>= 4.5.0)
-Suggests: knitr, testthat, rmarkdown, pkgdown
-License: Artistic-2.0
+Suggests:
+    car,
+    dplyr,
+    ggplot2,
+    knitr,
+    MASS,
+    NHANES,
+    pkgdown,
+    quarto,
+    rmarkdown,
+    sandwich,
+    scales,
+    survey,
+    testthat
+License: MIT + file LICENSE
 VignetteBuilder: quarto
 Encoding: UTF-8
 URL: https://xiping-zhang-0708.github.io/finalproject/, https://github.com/xiping-zhang-0708/finalproject

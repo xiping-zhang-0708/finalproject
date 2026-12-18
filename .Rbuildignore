@@ -1,2 +1,8 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^docs$
+^_pkgdown\.yml$
+^vignettes/.*\.html$
+^vignettes/.*_files$
+^vignettes/\.quarto$
+^LICENSE\.md$

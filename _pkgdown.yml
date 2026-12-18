@@ -1,4 +1,25 @@
 url: https://xiping-zhang-0708.github.io/finalproject/
+
+title: BST 260 Final Project
+
+destination: docs
+
 template:
   bootstrap: 5
 
+navbar:
+  structure:
+    left: [articles, reference]
+    right: [search, github]
+
+articles:
+- title: Statistical Analyses
+  navbar: Analyses
+  contents:
+  - nhanes-analysis
+  - outbreak-analysis
+
+- title: Project Proposal
+  navbar: Proposal
+  contents:
+  - proposal

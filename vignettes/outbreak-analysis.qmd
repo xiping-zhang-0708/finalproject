@@ -1,0 +1,1670 @@
+---
+title: "Foodborne and Waterborne Disease Outbreaks in the United States"
+subtitle: "An Analysis of Reported Illnesses Using CDC Outbreak Data"
+author: "Xiping Zhang"
+format:
+  html:
+    code-fold: true
+    code-tools: true
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+bibliography: refs.bib
+execute:
+  warning: false
+  message: false
+vignette: >
+  %\VignetteIndexEntry{Foodborne and Waterborne Disease Outbreaks in the United States}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+---
+
+# Abstract
+
+Foodborne and waterborne disease outbreaks remain important public health concerns in the United States. This study examines the association between primary transmission mode and the number of reported illnesses per outbreak using data from the CDC's National Outbreak Reporting System and its historical surveillance records.
+
+The primary analytical sample included $12,066$ foodborne and waterborne outbreaks reported during $2009$–$2023$. Poisson and negative binomial regression models were fitted to estimate the association while accounting for calendar year and geographic region. State-level cluster-robust standard errors were used for statistical inference.
+
+The adjusted negative binomial model produced an expected illness count ratio of $0.9725$ for waterborne relative to foodborne outbreaks ($95\%$ CI: $0.7580$–$1.2478$, p-value: $0.823$). Although no statistically significant association was identified in the primary analysis, the results were sensitive to the exclusion of exceptionally large outbreaks and the inclusion of earlier reporting years.
+
+These findings highlight the importance of considering outbreak size distributions, model assumptions, and historical surveillance practices when interpreting associations in disease outbreak data.
+
+# 1. Introduction
+
+## 1.1 Background and Motivation
+
+Outbreak surveillance provides an opportunity to examine how the size and characteristics of reported disease outbreaks vary across transmission modes, calendar years, and geographic regions. Previous research using the National Outbreak Reporting System has examined the characteristics of reported disease outbreaks across different modes of transmission [@Wikswo2022].
+
+From my perspective, it is particularly interesting to investigate not only how frequently outbreaks are reported, but also how many individuals are reported ill in each outbreak. Comparing foodborne and waterborne outbreaks may therefore provide additional insights into the differences in reported outbreak size.
+
+## 1.2 Research Question
+
+**How is the primary mode of disease transmission associated with the number of reported illnesses per outbreak in the United States, after accounting for calendar year and geographic region?**
+
+The primary objective is to compare reported illness counts between foodborne and waterborne outbreaks using exploratory data analysis and count regression models.
+
+# 2. Data Description and Preparation
+
+## 2.1 Data Source
+
+The data used in this analysis were obtained from the `waterborne` dataset provided in the BST 260 final project package. The original data source is the CDC National Outbreak Reporting System (NORS) and its historical outbreak surveillance records [@CDCNORSData].
+
+Each observation represents a reported disease outbreak and contains information about its timing, geographic location, primary mode of transmission, and reported illness count.
+
+The original dataset is stored as a list of outbreak records, requiring data transformation and cleaning before statistical analysis.
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+data("waterborne", package = "finalproject")
+
+class(waterborne)
+
+length(waterborne)
+```
+
+```{r}
+waterborne[[1]]
+
+unique(unlist(
+  lapply(waterborne, names)
+))
+```
+
+```{r}
+field_counts <- sort(
+  table(unlist(lapply(waterborne, names))),
+  decreasing = TRUE
+)
+
+field_counts
+```
+
+The original dataset contains $66,713$ reported outbreak records with $23$ distinct fields, including administrative metadata. Although the core variables are present in all records, additional information, such as disease etiology, hospitalization, and exposure characteristics, is available for only a subset of outbreaks.
+
+Therefore, the relevant fields are extracted into a structured data frame before further data cleaning and statistical analysis.
+
+## 2.2 Data Transformation and Variable Selection
+
+```{r}
+extract_field <- function(record, field) {
+  value <- record[[field]]
+
+  if (is.null(value) || length(value) == 0) {
+    return(NA_character_)
+  }
+
+  stopifnot(length(value) == 1)
+
+  as.character(value)
+}
+
+selected_fields <- c(
+  ":id", "year", "month",
+  "state", "primary_mode", "illnesses"
+)
+
+outbreaks_raw <- as.data.frame(
+  lapply(selected_fields, function(field) {
+    vapply(
+      waterborne,
+      extract_field,
+      character(1),
+      field = field
+    )
+  }),
+  stringsAsFactors = FALSE
+)
+
+names(outbreaks_raw) <- c(
+  "Record_ID", "Year", "Month",
+  "State", "Transmission", "Illnesses"
+)
+
+dim(outbreaks_raw)
+
+head(outbreaks_raw)
+```
+
+```{r}
+outbreaks <- outbreaks_raw |>
+  mutate(
+    across(
+      c(Year, Month, Illnesses),
+      ~ suppressWarnings(as.numeric(.x))
+    ),
+    across(
+      c(Record_ID, State, Transmission),
+      ~ na_if(trimws(.x), "")
+    )
+  )
+
+str(outbreaks)
+
+summary(outbreaks)
+```
+
+The original dataset was stored as a list of outbreak records rather than a conventional data frame. I extracted six variables relevant to the research question and converted the original records into a structured data frame for subsequent analysis.
+
+The number of reported illnesses was selected as the outcome variable, while the primary mode of transmission was selected as the main explanatory variable. Calendar year and state were retained to account for temporal and geographic differences. I also retained month and the unique record identifier to support date construction and data quality assessment.
+
+Other variables, including hospitalizations, deaths, etiology, and transmission-specific exposure characteristics, were not included in the primary analysis. From my perspective, including additional variables without a clear connection to the original research question would introduce unnecessary complexity and potentially reduce the comparability between foodborne and waterborne outbreaks.
+
+## 2.3 Initial Data Quality Assessment
+
+```{r}
+data.frame(
+  Variable = names(outbreaks),
+  Missing_Count = colSums(is.na(outbreaks)),
+  Missing_Percent = round(
+    colMeans(is.na(outbreaks)) * 100, 2
+  )
+)
+
+sum(duplicated(outbreaks$Record_ID))
+```
+
+```{r}
+data.frame(
+  Missing_Illnesses = sum(is.na(outbreaks$Illnesses)),
+  Negative_Illnesses = sum(
+    outbreaks$Illnesses < 0, na.rm = TRUE
+  ),
+  Zero_Illnesses = sum(
+    outbreaks$Illnesses == 0, na.rm = TRUE
+  ),
+  Noninteger_Illnesses = sum(
+    outbreaks$Illnesses != floor(outbreaks$Illnesses),
+    na.rm = TRUE
+  )
+)
+```
+
+```{r}
+outbreaks |>
+  group_by(Transmission) |>
+  summarise(
+    Outbreaks = n(),
+    First_Year = min(Year, na.rm = TRUE),
+    Last_Year = max(Year, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(Outbreaks)) |>
+  knitr::kable(
+    caption = "Reported outbreaks and temporal coverage by transmission mode."
+  )
+```
+
+```{r}
+food_water <- outbreaks |>
+  filter(Transmission %in% c("Food", "Water"))
+
+table(food_water$Year, food_water$Transmission)
+```
+
+```{r}
+food_water |>
+  filter(!State %in% c(
+    state.name, "District of Columbia"
+  )) |>
+  count(State, sort = TRUE)
+```
+
+After transforming the original list into a structured data frame, I obtained $66,713$ outbreak records with six selected variables. There were no missing values or duplicated record identifiers. All reported illness counts were positive integers, and the observed values ranged from $2$ to $403,000$ in the original dataset.
+
+However, the temporal coverage differed substantially across transmission modes. Foodborne outbreaks were available from $1998$ to $2023$, whereas waterborne outbreaks were available from $1971$ to $2023$. This difference is important because changes in surveillance and reporting practices over time may affect the comparability of the two groups.
+
+To maintain consistency with my research question, I restricted the analysis to foodborne and waterborne outbreaks and further examined their common reporting period before constructing the final analytical sample.
+
+## 2.4 Construction of the Analytical Sample
+
+```{r}
+food_water_nors <- food_water |>
+  filter(Year >= 2009, Year <= 2023)
+
+food_water_nors |>
+  count(Transmission) |>
+  mutate(Percentage = round(n / sum(n) * 100, 2)) |>
+  knitr::kable(
+    caption = "Foodborne and waterborne outbreaks during 2009–2023."
+  )
+```
+
+```{r}
+region_lookup <- data.frame(
+  State = state.name,
+  Region = as.character(state.region)
+)
+
+region_lookup <- region_lookup |>
+  mutate(
+    Region = ifelse(
+      Region == "North Central",
+      "Midwest",
+      Region
+    )
+  )
+
+region_lookup <- bind_rows(
+  region_lookup,
+  data.frame(
+    State = "District of Columbia",
+    Region = "South"
+  )
+)
+
+knitr::kable(
+  region_lookup,
+  caption = "Classification of states into geographic regions."
+)
+```
+
+```{r}
+food_water_region <- food_water_nors |>
+  left_join(region_lookup, by = "State")
+
+food_water_region |>
+  filter(is.na(Region)) |>
+  count(State, Transmission, sort = TRUE) |>
+  knitr::kable(
+    caption = "Outbreaks that cannot be assigned to a single U.S. Census region."
+  )
+```
+
+```{r}
+outbreaks_analysis <- food_water_region |>
+  filter(!is.na(Region)) |>
+  mutate(
+    Transmission = factor(
+      Transmission,
+      levels = c("Food", "Water")
+    ),
+    Region = factor(
+      Region,
+      levels = c("Northeast", "Midwest", "South", "West")
+    ),
+    Year_centered = Year - 2016,
+    Outbreak_Date = as.Date(
+      sprintf("%04d-%02d-01", Year, Month)
+    )
+  )
+
+str(outbreaks_analysis)
+
+colSums(is.na(outbreaks_analysis))
+```
+
+```{r}
+sample_sizes <- c(
+  nrow(outbreaks),
+  nrow(food_water),
+  nrow(food_water_nors),
+  nrow(outbreaks_analysis)
+)
+
+sample_selection <- data.frame(
+  Stage = c(
+    "Original outbreak dataset",
+    "Foodborne and waterborne outbreaks",
+    "Outbreaks during 2009–2023",
+    "Final region-classified analytical sample"
+  ),
+  Observations = sample_sizes,
+  Excluded = c(NA, -diff(sample_sizes)),
+  Retained_Percent = round(
+    sample_sizes / sample_sizes[1] * 100,
+    2
+  )
+)
+
+knitr::kable(
+  sample_selection,
+  caption = "Construction of the final analytical sample."
+)
+```
+
+I restricted the primary analytical period to $2009$–$2023$ because the CDC introduced the National Outbreak Reporting System (NORS) in $2009$ [@CDCNORS]. This restriction provides a more comparable reporting period for foodborne and waterborne outbreaks.
+
+To account for geographic differences, I classified the states and the District of Columbia into four U.S. Census regions: Northeast, Midwest, South, and West [@CensusRegions]. Outbreaks reported as multistate or occurring in Puerto Rico were excluded from the primary region-adjusted analysis because they could not be assigned to a single Census region.
+
+The final analytical sample consisted of $12,066$ outbreaks, including $10,614$ foodborne outbreaks and $1,452$ waterborne outbreaks. Approximately $94.15\%$ of the foodborne and waterborne outbreaks reported during the selected period were retained in the final sample.
+
+Although this restriction facilitates geographic adjustment, the exclusion of multistate outbreaks may affect the estimated association, particularly because these exclusions were more common among foodborne outbreaks.
+
+# 3. Exploratory Data Analysis
+
+## 3.1 Descriptive Statistics of Outbreak Size
+
+```{r}
+outbreak_descriptive <- outbreaks_analysis |>
+  group_by(Transmission) |>
+  summarise(
+    N = n(),
+    Mean = mean(Illnesses),
+    SD = sd(Illnesses),
+    Median = median(Illnesses),
+    Q1 = quantile(Illnesses, 0.25),
+    Q3 = quantile(Illnesses, 0.75),
+    Min = min(Illnesses),
+    Max = max(Illnesses),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  outbreak_descriptive,
+  digits = 2,
+  caption = "Descriptive statistics of reported illnesses by transmission mode."
+)
+```
+
+```{r}
+dispersion_summary <- outbreaks_analysis |>
+  group_by(Transmission) |>
+  summarise(
+    Mean = mean(Illnesses),
+    Variance = var(Illnesses),
+    Variance_to_Mean = var(Illnesses) / mean(Illnesses),
+    P95 = quantile(Illnesses, 0.95),
+    P99 = quantile(Illnesses, 0.99),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  dispersion_summary,
+  digits = 2,
+  caption = "Dispersion and upper percentiles of reported illness counts."
+)
+```
+
+The mean number of reported illnesses was relatively similar between foodborne and waterborne outbreaks, with averages of $15.41$ and $14.99$, respectively. However, the median number of illnesses was higher for foodborne outbreaks ($7$) than for waterborne outbreaks ($4$).
+
+Waterborne outbreaks also exhibited substantially greater variability, with a standard deviation of $56.04$, compared with $30.32$ for foodborne outbreaks. This suggests that although waterborne outbreaks were generally smaller in terms of their median size, some unusually large outbreaks contributed to their overall average.
+
+Furthermore, the variance-to-mean ratios were $59.65$ and $209.52$ for foodborne and waterborne outbreaks, respectively. These results provide preliminary evidence of potential overdispersion, which motivates further examination of whether the Poisson regression model is appropriate for this dataset.
+
+## 3.2 Distribution of Reported Illnesses
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+#| fig-align: center
+#| 
+ggplot(
+  outbreaks_analysis,
+  aes(x = Illnesses, fill = Transmission)
+) +
+  geom_histogram(
+    aes(y = after_stat(density)),
+    bins = 35,
+    color = "white",
+    alpha = 0.8
+  ) +
+  facet_wrap(~ Transmission, ncol = 1) +
+  scale_x_log10(labels = scales::label_comma()) +
+  scale_fill_manual(
+    values = c("Food" = "#4878CF", "Water" = "#4A9C94")
+  ) +
+  labs(
+    title = "Distribution of Reported Illnesses",
+    subtitle = "Comparison of foodborne and waterborne outbreaks",
+    x = "Reported illnesses per outbreak (logarithmic scale)",
+    y = "Density on log10 scale"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+#| fig-align: center
+
+ggplot(
+  outbreaks_analysis,
+  aes(
+    x = Transmission,
+    y = Illnesses,
+    fill = Transmission
+  )
+) +
+  geom_boxplot(
+    alpha = 0.65,
+    width = 0.5,
+    outlier.alpha = 0.25
+  ) +
+  scale_y_log10(labels = scales::label_comma()) +
+  scale_fill_manual(
+    values = c("Food" = "#4878CF", "Water" = "#4A9C94")
+  ) +
+  labs(
+    title = "Outbreak Size by Transmission Mode",
+    x = "Primary Mode of Transmission",
+    y = "Reported illnesses per outbreak (logarithmic scale)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The histograms and boxplots demonstrate that both distributions were strongly right-skewed, with most outbreaks involving relatively small numbers of reported illnesses and a limited number of substantially larger outbreaks.
+
+Although the central distribution of waterborne outbreaks was lower than that of foodborne outbreaks, waterborne outbreaks exhibited greater variability and more extreme maximum values. From my perspective, these distributional characteristics highlight the importance of selecting a regression model that can appropriately accommodate the variability in the reported illness counts.
+
+## 3.3 Examination of Extreme Outbreaks
+
+```{r}
+outbreaks_analysis |>
+  arrange(desc(Illnesses)) |>
+  select(Year, State, Transmission, Illnesses) |>
+  slice_head(n = 10) |>
+  knitr::kable(
+    caption = "Ten outbreaks with the largest reported illness counts."
+  )
+```
+
+The largest outbreak in the analytical dataset was a waterborne outbreak reported in Illinois in $2013$, involving $1,341$ illnesses. The largest foodborne outbreak involved $800$ illnesses.
+
+I retained these observations in the primary analysis because large outbreaks are an important component of the disease surveillance data rather than necessarily representing data errors. However, their potential influence on the estimated association will be examined through sensitivity analysis.
+
+## 3.4 Temporal Patterns
+
+```{r}
+annual_outbreaks <- outbreaks_analysis |>
+  group_by(Year, Transmission) |>
+  summarise(
+    Outbreaks = n(),
+    Mean_Illnesses = mean(Illnesses),
+    Median_Illnesses = median(Illnesses),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  annual_outbreaks,
+  digits = 2,
+  caption = "Annual outbreak frequencies and sizes by transmission mode."
+)
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(
+  annual_outbreaks,
+  aes(
+    x = Year,
+    y = Outbreaks,
+    color = Transmission
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c("Food" = "#4878CF", "Water" = "#4A9C94")
+  ) +
+  scale_x_continuous(
+    breaks = seq(2009, 2023, 2)
+  ) +
+  labs(
+    title = "Annual Number of Reported Outbreaks",
+    x = "Calendar Year",
+    y = "Number of reported outbreaks",
+    color = "Transmission"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(
+  annual_outbreaks,
+  aes(
+    x = Year,
+    y = Mean_Illnesses,
+    color = Transmission
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_color_manual(
+    values = c("Food" = "#4878CF", "Water" = "#4A9C94")
+  ) +
+  scale_x_continuous(
+    breaks = seq(2009, 2023, 2)
+  ) +
+  labs(
+    title = "Annual Mean Outbreak Size",
+    x = "Calendar Year",
+    y = "Mean reported illnesses per outbreak",
+    color = "Transmission"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The annual number of reported outbreaks varied substantially throughout the study period. Foodborne outbreaks were consistently more frequently reported than waterborne outbreaks, although both experienced a noticeable decline in $2020$.
+
+The mean size of foodborne outbreaks remained relatively stable compared with that of waterborne outbreaks. In particular, the average size of waterborne outbreaks reached $41.73$ reported illnesses in $2013$, partly reflecting the presence of unusually large outbreaks.
+
+These temporal differences support the inclusion of calendar year as an adjustment variable. However, changes in reported outbreak frequencies may reflect changes in surveillance and reporting practices rather than changes in disease occurrence alone.
+
+## 3.5 Geographic Patterns
+
+```{r}
+regional_summary <- outbreaks_analysis |>
+  group_by(Region, Transmission) |>
+  summarise(
+    N = n(),
+    Mean = mean(Illnesses),
+    SD = sd(Illnesses),
+    Median = median(Illnesses),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  regional_summary,
+  digits = 2,
+  caption = "Reported outbreak size by geographic region and transmission mode."
+)
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(
+  outbreaks_analysis,
+  aes(
+    x = Region,
+    y = Illnesses,
+    fill = Transmission
+  )
+) +
+  geom_boxplot(
+    alpha = 0.7,
+    outlier.alpha = 0.15
+  ) +
+  scale_y_log10(
+    labels = scales::label_comma()
+  ) +
+  scale_fill_manual(
+    values = c("Food" = "#4878CF", "Water" = "#4A9C94")
+  ) +
+  labs(
+    title = "Outbreak Size Across Geographic Regions",
+    x = "U.S. Census Region",
+    y = "Reported illnesses (logarithmic scale)",
+    fill = "Transmission"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The descriptive results indicate that the relationship between transmission mode and outbreak size differed across geographic regions. Foodborne outbreaks had higher mean illness counts in the Northeast and South, whereas waterborne outbreaks had higher mean illness counts in the Midwest and West.
+
+Interestingly, the median illness count remained higher for foodborne outbreaks across all four regions. This difference between the mean and median further demonstrates the influence of large outbreaks on the distribution of reported illnesses.
+
+These findings motivate the inclusion of geographic region in the regression model and suggest that potential regional differences in the association may warrant further investigation.
+
+# 4. Statistical Modeling
+
+## 4.1 Unadjusted Poisson Regression
+
+```{r}
+model_poisson_unadjusted <- glm(
+  Illnesses ~ Transmission,
+  family = poisson(link = "log"),
+  data = outbreaks_analysis
+)
+
+coef(model_poisson_unadjusted)
+
+exp(coef(model_poisson_unadjusted))
+```
+
+The unadjusted Poisson regression yielded an estimated coefficient of $-0.0276$ for waterborne transmission, corresponding to an expected illness count ratio of $0.9727$. This indicates that the expected number of reported illnesses per waterborne outbreak was approximately $2.73\%$ lower than that of a foodborne outbreak before accounting for calendar year and geographic region.
+
+## 4.2 Adjusted Poisson Regression
+
+The adjusted model included transmission mode, calendar year, and geographic region as explanatory variables. Foodborne transmission and the Northeast region were selected as the reference categories, while calendar year was centered at $2016$ to facilitate the interpretation of the intercept.
+
+Exponentiated regression coefficients represent ratios of expected reported illness counts per outbreak rather than individual infection risk or population-level incidence rates.
+
+```{r}
+model_poisson_adjusted <- glm(
+  Illnesses ~ Transmission + Year_centered + Region,
+  family = poisson(link = "log"),
+  data = outbreaks_analysis
+)
+
+coef(model_poisson_adjusted)
+
+exp(coef(model_poisson_adjusted))
+```
+
+After adjusting for calendar year and geographic region, the estimated count ratio increased slightly from $0.9727$ to $0.9859$. This suggests that accounting for temporal and geographic differences moved the estimated association closer to the null value of $1$.
+
+However, the appropriateness of the Poisson model must be evaluated before drawing statistical conclusions from these estimates.
+
+## 4.3 Assessment of Overdispersion
+
+```{r}
+pearson_dispersion <- function(model) {
+  sum(residuals(model, type = "pearson")^2) /
+    df.residual(model)
+}
+
+poisson_diagnostics <- data.frame(
+  Model = c("Unadjusted Poisson", "Adjusted Poisson"),
+  Observations = c(
+    nobs(model_poisson_unadjusted),
+    nobs(model_poisson_adjusted)
+  ),
+  Residual_Deviance = c(
+    deviance(model_poisson_unadjusted),
+    deviance(model_poisson_adjusted)
+  ),
+  Residual_DF = c(
+    df.residual(model_poisson_unadjusted),
+    df.residual(model_poisson_adjusted)
+  ),
+  Pearson_Dispersion = c(
+    pearson_dispersion(model_poisson_unadjusted),
+    pearson_dispersion(model_poisson_adjusted)
+  )
+)
+
+knitr::kable(
+  poisson_diagnostics,
+  digits = 3,
+  caption = "Assessment of overdispersion in Poisson regression models."
+)
+```
+
+The Pearson dispersion statistics were $77.676$ and $74.939$ for the unadjusted and adjusted Poisson models, respectively. Both values were substantially greater than the theoretical value of $1$, indicating severe overdispersion.
+
+Although including calendar year and geographic region slightly reduced the dispersion, the additional covariates did not resolve the underlying violation of the Poisson variance assumption. Therefore, I proceeded with negative binomial regression to better account for the variability in the reported illness counts.
+
+## 4.4 Negative Binomial Regression
+
+```{r}
+model_nb_unadjusted <- MASS::glm.nb(
+  Illnesses ~ Transmission,
+  data = outbreaks_analysis,
+  control = glm.control(maxit = 100)
+)
+
+model_nb_adjusted <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Region,
+  data = outbreaks_analysis,
+  control = glm.control(maxit = 100)
+)
+
+coef(model_nb_unadjusted)
+
+coef(model_nb_adjusted)
+```
+
+```{r}
+count_models <- list(
+  "Unadjusted Poisson" = model_poisson_unadjusted,
+  "Adjusted Poisson" = model_poisson_adjusted,
+  "Unadjusted Negative Binomial" = model_nb_unadjusted,
+  "Adjusted Negative Binomial" = model_nb_adjusted
+)
+
+model_comparison <- bind_rows(
+  lapply(names(count_models), function(name) {
+    model <- count_models[[name]]
+
+    data.frame(
+      Model = name,
+      N = nobs(model),
+      Water_Food_Ratio = exp(
+        unname(coef(model)["TransmissionWater"])
+      ),
+      Log_Likelihood = as.numeric(logLik(model)),
+      AIC = AIC(model),
+      Pearson_Dispersion = pearson_dispersion(model),
+      Theta = if (inherits(model, "negbin")) {
+        model$theta
+      } else {
+        NA_real_
+      },
+      Converged = model$converged
+    )
+  })
+)
+
+knitr::kable(
+  model_comparison,
+  digits = 4,
+  caption = "Comparison of Poisson and negative binomial regression models."
+)
+```
+
+The negative binomial regression models demonstrated substantially improved model fit relative to the Poisson models. The AIC decreased from $356,508.33$ for the adjusted Poisson model to $90,436.34$ for the adjusted negative binomial model. Furthermore, the Pearson dispersion statistic decreased from $74.9393$ to $3.9548$.
+
+The adjusted negative binomial model produced an estimated count ratio of $0.9725$, suggesting that the expected number of reported illnesses was approximately $2.75\%$ lower for waterborne outbreaks than for foodborne outbreaks, after accounting for calendar year and geographic region.
+
+Based on these results, I selected the adjusted negative binomial regression as the primary analytical model. Nevertheless, the remaining overdispersion indicates that additional caution is necessary when conducting statistical inference.
+
+## 4.5 State-Level Cluster-Robust Inference
+
+```{r}
+data.frame(
+  Observations = nrow(outbreaks_analysis),
+  State_Clusters = n_distinct(outbreaks_analysis$State)
+)
+```
+
+```{r}
+cluster_robust_count <- function(model, data) {
+
+  stopifnot(nobs(model) == nrow(data))
+
+  robust_vcov <- sandwich::vcovCL(
+    model,
+    cluster = data$State,
+    type = "HC1"
+  )
+
+  estimates <- coef(model)
+  robust_se <- sqrt(diag(robust_vcov))
+
+  clusters <- length(unique(data$State))
+  critical_value <- qt(0.975, df = clusters - 1)
+
+  data.frame(
+    Term = names(estimates),
+    Estimate = unname(estimates),
+    Robust_SE = unname(robust_se),
+    Count_Ratio = unname(exp(estimates)),
+    CI_Lower = unname(
+      exp(estimates - critical_value * robust_se)
+    ),
+    CI_Upper = unname(
+      exp(estimates + critical_value * robust_se)
+    ),
+    P_Value = unname(
+      2 * pt(
+        abs(estimates / robust_se),
+        df = clusters - 1,
+        lower.tail = FALSE
+      )
+    )
+  )
+}
+```
+
+```{r}
+nb_robust_results <- cluster_robust_count(
+  model_nb_adjusted,
+  outbreaks_analysis
+)
+
+nb_robust_results |>
+  mutate(
+    P_Value = format.pval(
+      P_Value,
+      digits = 3,
+      eps = 0.001
+    )
+  ) |>
+  knitr::kable(
+    digits = 4,
+    row.names = FALSE,
+    caption = "State-clustered robust inference for the adjusted negative binomial model."
+  )
+```
+
+```{r}
+robust_model_comparison <- bind_rows(
+  lapply(
+    count_models,
+    function(model) {
+      cluster_robust_count(
+        model,
+        outbreaks_analysis
+      )
+    }
+  ),
+  .id = "Model"
+) |>
+  filter(Term == "TransmissionWater")
+
+robust_model_comparison |>
+  select(
+    Model,
+    Count_Ratio,
+    CI_Lower,
+    CI_Upper,
+    P_Value
+  ) |>
+  mutate(
+    P_Value = format.pval(
+      P_Value,
+      digits = 3,
+      eps = 0.001
+    )
+  ) |>
+  knitr::kable(
+    digits = 4,
+    row.names = FALSE,
+    caption = "Comparison of transmission-mode associations using state-clustered confidence intervals."
+  )
+```
+
+To account for potential dependence among outbreaks reported within the same state, I employed state-level cluster-robust standard errors using $51$ geographic clusters.
+
+The adjusted negative binomial model yielded an expected illness count ratio of $0.9725$ for waterborne relative to foodborne outbreaks, with a $95\%$ confidence interval of $(0.7580, 1.2478)$ and a p-value of $0.823$. Therefore, the analysis did not provide statistically significant evidence of a difference in the expected number of reported illnesses between the two transmission modes after adjusting for calendar year and geographic region.
+
+Calendar year was negatively associated with reported outbreak size, with an estimated count ratio of $0.9701$ per additional year, corresponding to an estimated annual decrease of approximately $2.99\%$. None of the geographic region coefficients were statistically significant at the $5\%$ significance level.
+
+## 4.6 Visualization of Regression Estimates
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+coefficient_plot_data <- nb_robust_results |>
+  filter(Term != "(Intercept)") |>
+  mutate(
+    Term = recode(
+      Term,
+      "TransmissionWater" = "Water vs. Food",
+      "Year_centered" = "Calendar year (per year)",
+      "RegionMidwest" = "Midwest vs. Northeast",
+      "RegionSouth" = "South vs. Northeast",
+      "RegionWest" = "West vs. Northeast"
+    )
+  )
+
+ggplot(
+  coefficient_plot_data,
+  aes(
+    x = reorder(Term, Count_Ratio),
+    y = Count_Ratio
+  )
+) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = CI_Lower,
+      ymax = CI_Upper
+    ),
+    width = 0.15,
+    color = "#4878CF"
+  ) +
+  geom_point(
+    size = 3,
+    color = "#4878CF"
+  ) +
+  coord_flip() +
+  labs(
+    title = "Adjusted Negative Binomial Regression Estimates",
+    subtitle = "State-clustered robust 95% confidence intervals",
+    x = NULL,
+    y = "Expected illness count ratio"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(
+  robust_model_comparison,
+  aes(
+    x = Model,
+    y = Count_Ratio
+  )
+) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = CI_Lower,
+      ymax = CI_Upper
+    ),
+    width = 0.15,
+    color = "#4A9C94"
+  ) +
+  geom_point(
+    size = 3,
+    color = "#4A9C94"
+  ) +
+  coord_flip() +
+  labs(
+    title = "Estimated Association Across Regression Models",
+    subtitle = "Waterborne versus foodborne outbreaks",
+    x = NULL,
+    y = "Expected illness count ratio (95% CI)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The coefficient plots illustrate that the confidence intervals for the transmission-mode association included the null value of $1$ across all four regression models. The estimated count ratios were also relatively consistent across different model specifications.
+
+From my perspective, this consistency suggests that the overall conclusion was not particularly sensitive to the choice between Poisson and negative binomial regression in this analytical sample. Nevertheless, the relatively wide confidence intervals indicate that meaningful differences in either direction cannot be ruled out.
+
+# 5. Model Diagnostics
+
+## 5.1 Observed and Predicted Outbreak Sizes
+
+```{r}
+diagnostic_data <- outbreaks_analysis |>
+  mutate(
+    Predicted = predict(
+      model_nb_adjusted,
+      type = "response"
+    ),
+    Pearson_Residual = residuals(
+      model_nb_adjusted,
+      type = "pearson"
+    )
+  )
+
+prediction_summary <- diagnostic_data |>
+  summarise(
+    Mean_Observed = mean(Illnesses),
+    Mean_Predicted = mean(Predicted),
+    RMSE = sqrt(mean((Illnesses - Predicted)^2)),
+    MAE = mean(abs(Illnesses - Predicted))
+  )
+
+knitr::kable(
+  prediction_summary,
+  digits = 4,
+  caption = "In-sample prediction performance of the adjusted negative binomial model."
+)
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5.5
+
+ggplot(
+  diagnostic_data,
+  aes(
+    x = Predicted,
+    y = Illnesses
+  )
+) +
+  geom_point(
+    alpha = 0.15,
+    color = "#4A9C94",
+    size = 1
+  ) +
+  geom_abline(
+    slope = 1,
+    intercept = 0,
+    linetype = "dashed",
+    color = "#C44E52"
+  ) +
+  scale_x_log10() +
+  scale_y_log10(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Observed vs. Predicted Outbreak Size",
+    subtitle = "Adjusted negative binomial regression",
+    x = "Predicted expected illness count (log scale)",
+    y = "Observed illness count (log scale)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The adjusted negative binomial model produced a mean predicted illness count of $15.3557$, which was very close to the observed mean of $15.3584$. However, the RMSE and MAE were $34.3684$ and $14.5244$, respectively.
+
+These results suggest that although the model approximated the average outbreak size in the analytical sample, its ability to predict the size of individual outbreaks was limited, particularly for unusually large outbreaks.
+
+## 5.2 Calibration of the Estimated Mean
+
+```{r}
+calibration_summary <- diagnostic_data |>
+  mutate(
+    Prediction_Group = ntile(Predicted, 10)
+  ) |>
+  group_by(Prediction_Group) |>
+  summarise(
+    N = n(),
+    Observed_Mean = mean(Illnesses),
+    Predicted_Mean = mean(Predicted),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  calibration_summary,
+  digits = 3,
+  caption = "Observed and predicted mean illness counts by prediction group."
+)
+```
+
+```{r}
+#| fig-width: 7
+#| fig-height: 6
+
+ggplot(
+  calibration_summary,
+  aes(
+    x = Predicted_Mean,
+    y = Observed_Mean
+  )
+) +
+  geom_abline(
+    intercept = 0,
+    slope = 1,
+    linetype = "dashed",
+    color = "#C44E52"
+  ) +
+  geom_point(
+    size = 3,
+    color = "#4878CF"
+  ) +
+  coord_equal() +
+  labs(
+    title = "Calibration of Estimated Outbreak Size",
+    subtitle = "Ten groups based on predicted expected illness counts",
+    x = "Mean predicted illness count",
+    y = "Mean observed illness count"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The calibration plot demonstrates that the observed and predicted mean illness counts were relatively close across the ten prediction groups. Most points were located near the reference line, indicating relatively good in-sample calibration of the estimated conditional mean.
+
+However, good calibration of the mean does not necessarily imply that the model accurately represents the entire distribution of outbreak sizes.
+
+## 5.3 Residual Diagnostics
+
+```{r}
+#| fig-width: 8
+#| fig-height: 5
+
+ggplot(
+  diagnostic_data,
+  aes(
+    x = Predicted,
+    y = Pearson_Residual
+  )
+) +
+  geom_point(
+    alpha = 0.15,
+    color = "#4878CF"
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "#C44E52"
+  ) +
+  labs(
+    title = "Pearson Residuals vs. Fitted Values",
+    x = "Fitted expected illness count",
+    y = "Pearson residual"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+The Pearson residual plot revealed a substantial right tail, with several observations exhibiting unusually large positive residuals. Although most residuals were relatively close to zero, the presence of these extreme values indicates that the model underestimated the size of some large outbreaks.
+
+This finding is consistent with the remaining overdispersion observed in the adjusted negative binomial model.
+
+## 5.4 Examination of Potentially Influential Outbreaks
+
+```{r}
+diagnostic_data <- diagnostic_data |>
+  mutate(
+    Cooks_Distance = cooks.distance(model_nb_adjusted)
+  )
+
+influence_summary <- data.frame(
+  Observations = nrow(diagnostic_data),
+  Threshold = 4 / nrow(diagnostic_data),
+  Maximum_Cooks_Distance = max(
+    diagnostic_data$Cooks_Distance
+  ),
+  Observations_Above_Threshold = sum(
+    diagnostic_data$Cooks_Distance >
+      4 / nrow(diagnostic_data)
+  )
+)
+
+knitr::kable(
+  influence_summary,
+  digits = 5,
+  caption = "Screening of potentially influential outbreak records."
+)
+```
+
+```{r}
+diagnostic_data |>
+  arrange(desc(Cooks_Distance)) |>
+  select(
+    Year,
+    State,
+    Transmission,
+    Illnesses,
+    Predicted,
+    Pearson_Residual,
+    Cooks_Distance
+  ) |>
+  slice_head(n = 5) |>
+  knitr::kable(
+    digits = 4,
+    caption = "Five outbreak records with the largest approximate Cook's distances."
+  )
+```
+
+Using the screening threshold of $4/n$, I identified $603$ potentially influential observations. The outbreak with the largest approximate Cook's distance was the waterborne outbreak reported in Illinois in $2013$, which involved $1,341$ illnesses.
+
+Interestingly, all five observations with the largest approximate Cook's distances were waterborne outbreaks. This suggests that unusually large waterborne outbreaks may have a considerable influence on the estimated association. Rather than automatically excluding these observations, I further examined their impact through sensitivity analysis.
+
+## 5.5 Assessment of the Count Distribution
+
+```{r}
+mu <- diagnostic_data$Predicted
+theta <- model_nb_adjusted$theta
+
+expected_probabilities <- c(
+  mean(pnbinom(1, size = theta, mu = mu)),
+  mean(
+    pnbinom(9, size = theta, mu = mu) -
+      pnbinom(1, size = theta, mu = mu)
+  ),
+  mean(
+    pnbinom(49, size = theta, mu = mu) -
+      pnbinom(9, size = theta, mu = mu)
+  ),
+  mean(
+    pnbinom(99, size = theta, mu = mu) -
+      pnbinom(49, size = theta, mu = mu)
+  ),
+  mean(
+    pnbinom(99, size = theta, mu = mu, lower.tail = FALSE)
+  )
+)
+
+illness_groups <- cut(
+  diagnostic_data$Illnesses,
+  breaks = c(-Inf, 1, 9, 49, 99, Inf),
+  labels = c("0-1", "2-9", "10-49", "50-99", "100+")
+)
+
+distribution_comparison <- data.frame(
+  Illness_Count = levels(illness_groups),
+  Observed_Percent = as.numeric(
+    prop.table(table(illness_groups))
+  ) * 100,
+  Model_Estimated_Percent = expected_probabilities * 100
+)
+
+knitr::kable(
+  distribution_comparison,
+  digits = 2,
+  caption = "Observed and model-estimated distribution of outbreak sizes."
+)
+```
+
+A comparison of the observed and model-estimated count distributions revealed additional limitations of the negative binomial model. Approximately $62.26\%$ of the observed outbreaks involved between $2$ and $9$ illnesses, compared with a model-estimated proportion of $34.68\%$.
+
+Furthermore, the model assigned a probability of $14.76\%$ to illness counts below $2$, even though no such observations were present in the analytical dataset. The model also underestimated the proportion of outbreaks involving at least $100$ illnesses.
+
+Therefore, while the negative binomial model provides a considerably better fit than the Poisson model, I primarily use it to examine the association between transmission mode and expected outbreak size rather than to fully characterize the outbreak size distribution.
+
+# 6. Sensitivity Analysis
+
+## 6.1 Sensitivity to Extreme Outbreaks
+
+```{r}
+data_without_largest <- outbreaks_analysis |>
+  filter(Illnesses < max(Illnesses))
+
+model_nb_without_largest <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Region,
+  data = data_without_largest,
+  control = glm.control(maxit = 100)
+)
+```
+
+```{r}
+threshold_99 <- quantile(
+  outbreaks_analysis$Illnesses,
+  0.99
+)
+
+threshold_99
+
+outbreaks_analysis |>
+  group_by(Transmission) |>
+  summarise(
+    N = n(),
+    Excluded = sum(Illnesses > threshold_99),
+    Excluded_Percent = round(Excluded / N * 100, 2),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    caption = "Exclusion of outbreaks above the pooled 99th percentile."
+  )
+
+data_trimmed <- outbreaks_analysis |>
+  filter(Illnesses <= threshold_99)
+
+model_nb_trimmed <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Region,
+  data = data_trimmed,
+  control = glm.control(maxit = 100)
+)
+```
+
+After excluding the largest outbreak, the estimated count ratio decreased from $0.9725$ to $0.9185$, although the association remained statistically insignificant.
+
+When outbreaks above the pooled $99$th percentile were excluded, the estimated count ratio decreased further to $0.7893$, with a $95\%$ confidence interval of $(0.6636, 0.9389)$ and a p-value of $0.009$.
+
+This suggests that unusually large outbreaks, particularly waterborne outbreaks, contributed substantially to the estimated association in the full analytical sample. However, excluding these observations changes the population of outbreaks being examined. Therefore, I retained the complete analytical sample for the primary analysis.
+
+## 6.2 Alternative Adjustment for Calendar Year
+
+```{r}
+model_nb_categorical_year <- MASS::glm.nb(
+  Illnesses ~ Transmission + factor(Year) + Region,
+  data = outbreaks_analysis,
+  control = glm.control(maxit = 100)
+)
+
+coef(model_nb_categorical_year)["TransmissionWater"]
+```
+
+Treating calendar year as a categorical variable produced an estimated count ratio of $0.9598$, compared with $0.9725$ in the primary model. The confidence interval continued to include the null value of $1$.
+
+This indicates that the primary conclusion was relatively insensitive to whether calendar year was modeled as a continuous or categorical variable.
+
+## 6.3 Sensitivity to the Analytical Time Period
+
+```{r}
+data_extended_period <- food_water |>
+  filter(Year >= 1998, Year <= 2023) |>
+  left_join(region_lookup, by = "State") |>
+  filter(!is.na(Region)) |>
+  mutate(
+    Transmission = factor(
+      Transmission,
+      levels = c("Food", "Water")
+    ),
+    Region = factor(
+      Region,
+      levels = c("Northeast", "Midwest", "South", "West")
+    ),
+    Year_centered = Year - 2016
+  )
+
+data_extended_period |>
+  count(Transmission)
+```
+
+```{r}
+model_nb_extended_period <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Region,
+  data = data_extended_period,
+  control = glm.control(maxit = 100)
+)
+```
+
+Extending the analytical period to $1998$–$2023$ increased the sample size to $25,826$ outbreaks. Interestingly, the estimated count ratio increased to $1.7097$, with a $95\%$ confidence interval of $(1.2861, 2.2729)$.
+
+This result suggests that the association between transmission mode and outbreak size was sensitive to the selected analytical period. Differences in historical outbreak characteristics, surveillance systems, and reporting practices may contribute to this finding. However, the available data do not allow me to determine which explanation is primarily responsible.
+
+I retained $2009$–$2023$ as the primary analytical period because this restriction was established based on the introduction of NORS before fitting the regression models.
+
+## 6.4 Sensitivity to Geographic Exclusions
+
+```{r}
+data_expanded_geography <- food_water_region |>
+  mutate(
+    Geography = ifelse(
+      is.na(Region),
+      State,
+      as.character(Region)
+    ),
+    Geography = factor(
+      Geography,
+      levels = c(
+        "Northeast",
+        "Midwest",
+        "South",
+        "West",
+        "Multistate",
+        "Puerto Rico"
+      )
+    ),
+    Transmission = factor(
+      Transmission,
+      levels = c("Food", "Water")
+    ),
+    Year_centered = Year - 2016
+  )
+
+stopifnot(!anyNA(data_expanded_geography$Geography))
+
+data_expanded_geography |>
+  count(Geography, Transmission) |>
+  knitr::kable(
+    caption = "Expanded analytical sample including additional geographic categories."
+  )
+```
+
+```{r}
+model_nb_expanded_geography <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Geography,
+  data = data_expanded_geography,
+  control = glm.control(maxit = 100)
+)
+```
+
+Including multistate and Puerto Rico outbreaks increased the analytical sample to $12,816$ observations. The estimated count ratio was $0.9809$, with a $95\%$ confidence interval of $(0.7658, 1.2565)$.
+
+This estimate was very similar to that obtained from the primary model, suggesting that the geographic exclusions did not substantially alter the primary point estimate. Nevertheless, caution is required when interpreting the confidence interval because multistate reports do not correspond to a single independent geographic cluster.
+
+## 6.5 Summary of Sensitivity Analyses
+
+```{r}
+sensitivity_models <- list(
+  "Primary model" = list(
+    model = model_nb_adjusted,
+    data = outbreaks_analysis
+  ),
+  "Excluding largest outbreak" = list(
+    model = model_nb_without_largest,
+    data = data_without_largest
+  ),
+  "Excluding upper 1%" = list(
+    model = model_nb_trimmed,
+    data = data_trimmed
+  ),
+  "Categorical year adjustment" = list(
+    model = model_nb_categorical_year,
+    data = outbreaks_analysis
+  ),
+  "Extended period: 1998-2023" = list(
+    model = model_nb_extended_period,
+    data = data_extended_period
+  ),
+  "Expanded geographic sample" = list(
+    model = model_nb_expanded_geography,
+    data = data_expanded_geography
+  )
+)
+
+sensitivity_results <- bind_rows(
+  lapply(sensitivity_models, function(item) {
+
+    cluster_robust_count(
+      item$model,
+      item$data
+    ) |>
+      filter(Term == "TransmissionWater") |>
+      mutate(
+        N = nobs(item$model),
+        Converged = item$model$converged
+      )
+  }),
+  .id = "Model"
+)
+
+sensitivity_results |>
+  select(
+    Model,
+    N,
+    Count_Ratio,
+    CI_Lower,
+    CI_Upper,
+    P_Value,
+    Converged
+  ) |>
+  mutate(
+    P_Value = format.pval(
+      P_Value,
+      digits = 3,
+      eps = 0.001
+    )
+  ) |>
+  knitr::kable(
+    digits = 4,
+    row.names = FALSE,
+    caption = "Sensitivity of the estimated transmission-mode association to alternative analytical specifications."
+  )
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+
+sensitivity_results |>
+  mutate(
+    Model = factor(
+      Model,
+      levels = rev(names(sensitivity_models))
+    )
+  ) |>
+  ggplot(
+    aes(
+      x = Model,
+      y = Count_Ratio
+    )
+  ) +
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "gray50"
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = CI_Lower,
+      ymax = CI_Upper
+    ),
+    width = 0.15,
+    color = "#4878CF"
+  ) +
+  geom_point(
+    size = 3,
+    color = "#4878CF"
+  ) +
+  coord_flip() +
+  labs(
+    title = "Sensitivity of the Estimated Transmission-Mode Association",
+    subtitle = "Waterborne versus foodborne outbreaks",
+    x = NULL,
+    y = "Expected illness count ratio (95% CI)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold")
+  )
+```
+
+Overall, the sensitivity analyses suggest that the primary conclusion was relatively stable under alternative calendar-year specifications and geographic inclusion criteria. However, the estimated association was sensitive to the exclusion of large outbreaks and the inclusion of earlier reporting years.
+
+These findings highlight the importance of considering both the underlying count distribution and the historical context of disease surveillance when interpreting the relationship between transmission mode and reported outbreak size.
+
+## 6.6 Comparison of Historical and Contemporary Outbreaks
+
+```{r}
+data_extended_period |>
+  mutate(
+    Period = ifelse(
+      Year < 2009,
+      "1998-2008",
+      "2009-2023"
+    )
+  ) |>
+  group_by(Period, Transmission) |>
+  summarise(
+    N = n(),
+    Mean = mean(Illnesses),
+    SD = sd(Illnesses),
+    Median = median(Illnesses),
+    P99 = quantile(Illnesses, 0.99),
+    Max = max(Illnesses),
+    .groups = "drop"
+  ) |>
+  knitr::kable(
+    digits = 2,
+    caption = "Comparison of outbreak size before and after the introduction of NORS."
+  )
+```
+
+```{r}
+data_historical <- data_extended_period |>
+  filter(Year < 2009) |>
+  mutate(
+    Year_centered = Year - 2003
+  )
+
+model_nb_historical <- MASS::glm.nb(
+  Illnesses ~ Transmission + Year_centered + Region,
+  data = data_historical,
+  control = glm.control(maxit = 100)
+)
+
+period_comparison <- bind_rows(
+  "Historical period: 1998-2008" =
+    cluster_robust_count(
+      model_nb_historical,
+      data_historical
+    ),
+  "Contemporary period: 2009-2023" =
+    cluster_robust_count(
+      model_nb_adjusted,
+      outbreaks_analysis
+    ),
+  .id = "Period"
+) |>
+  filter(Term == "TransmissionWater") |>
+  select(
+    Period,
+    Count_Ratio,
+    CI_Lower,
+    CI_Upper,
+    P_Value
+  )
+
+period_comparison |>
+  mutate(
+    P_Value = format.pval(
+      P_Value,
+      digits = 3,
+      eps = 0.001
+    )
+  ) |>
+  knitr::kable(
+    digits = 4,
+    caption = "Period-specific associations between transmission mode and reported outbreak size."
+  )
+```
+
+The period-specific analysis revealed substantial differences in outbreak characteristics between the historical and contemporary reporting periods. During $1998$–$2008$, the mean illness count for waterborne outbreaks was $65.42$, compared with $19.70$ for foodborne outbreaks. Waterborne outbreaks also exhibited considerably greater variability and more extreme upper-tail observations.
+
+The historical regression model yielded an adjusted count ratio of $3.2201$, with a $95\%$ confidence interval of $(2.1790, 4.7586)$. In contrast, the contemporary model produced an estimated count ratio of $0.9725$.
+
+These findings help explain why extending the analytical period substantially changed the estimated association. However, the observed differences cannot necessarily be attributed to the introduction of NORS itself, as other changes in disease occurrence, outbreak characteristics, surveillance, and reporting practices may have occurred over time.
+
+# 7. Discussion
+
+The primary objective of this study was to examine whether the number of reported illnesses per outbreak differed between foodborne and waterborne transmission modes after accounting for calendar year and geographic region.
+
+The descriptive analysis revealed that although the mean outbreak sizes were relatively similar between the two transmission modes, their underlying distributions differed substantially. Waterborne outbreaks generally had lower median illness counts but greater variability, suggesting that a limited number of unusually large outbreaks contributed substantially to their overall average.
+
+From a methodological perspective, the Poisson regression models exhibited severe overdispersion. Negative binomial regression substantially improved model fit and was therefore selected as the primary analytical approach. After adjusting for calendar year and geographic region, the estimated count ratio was $0.9725$, and the cluster-robust confidence interval included the null value of $1$. Consequently, the primary analysis did not provide statistically significant evidence of a difference in expected outbreak size between the two transmission modes.
+
+The sensitivity analyses provided additional insights. Excluding exceptionally large outbreaks resulted in a lower estimated count ratio, indicating that these observations contributed considerably to the overall association. Furthermore, extending the analytical period to include earlier surveillance records resulted in a substantially higher estimate.
+
+From my perspective, the period-specific analysis is particularly important because it demonstrates that the relationship between transmission mode and reported outbreak size should not necessarily be interpreted as constant across historical periods. Surveillance-based associations need to be interpreted within the context of how and when the underlying data were collected.
+
+Overall, the findings illustrate the value of examining distributional characteristics, conducting model diagnostics, and performing sensitivity analyses rather than relying exclusively on a single regression estimate.
+
+# 8. Limitations and Future Research
+
+Several limitations should be considered when interpreting the results of this study.
+
+First, the National Outbreak Reporting System relies on the detection, investigation, and reporting of outbreaks by public health agencies. As a result, the dataset may not capture all outbreaks occurring in the United States, and differences in reporting practices across states, years, and transmission modes may introduce selection and reporting biases [@Wikswo2022].
+
+Second, this analysis focused on the number of reported illnesses per outbreak rather than population-level disease incidence or individual infection risk. The available data do not provide an appropriate population or exposure denominator for estimating such measures.
+
+Third, although calendar year and geographic region were included in the adjusted models, other potentially relevant characteristics, including pathogen type, outbreak setting, and specific exposure conditions, were not explicitly accounted for. Therefore, residual confounding may remain, and the results should not be interpreted causally.
+
+Fourth, the negative binomial model did not fully reproduce the observed count distribution. In particular, it assigned positive probability to illness counts below $2$ and underestimated the proportion of extremely large outbreaks. Although cluster-robust standard errors were employed, they do not eliminate possible model misspecification.
+
+Finally, the prediction and calibration assessments were conducted using the same analytical sample employed for model fitting. Therefore, these results describe in-sample performance rather than the model's predictive performance on independent outbreak data.
+
+Future research could incorporate more detailed outbreak characteristics, investigate potential differences across historical periods and geographic regions, and examine alternative count models that better accommodate the observed minimum counts and heavy-tailed distributions.
+
+# 9. Conclusion
+
+This study examined the relationship between primary transmission mode and reported outbreak size using CDC outbreak surveillance data.
+
+The primary negative binomial regression analysis did not identify a statistically significant difference in the expected number of reported illnesses between foodborne and waterborne outbreaks during $2009$–$2023$, after accounting for calendar year and geographic region.
+
+However, the estimated association was sensitive to unusually large outbreaks and the inclusion of earlier reporting years. These findings emphasize the importance of considering data provenance, distributional assumptions, and analytical decisions when conducting statistical analyses of public health surveillance data.
+
+# References
+
+::: {#refs}
+:::
+
+# AI Assistance
+
+**Model used:** ChatGPT (GPT-6.2).
+
+I used ChatGPT as a complementary tool throughout this analysis. The research question and initial analytical framework were developed in my original project proposal.
+
+ChatGPT assisted me in discussing statistical methods, suggesting and explaining R code, reviewing model diagnostics, and refining the written interpretation of the findings. I conducted the analyses in RStudio, examined the resulting tables and figures, and reviewed the statistical results.
+
+Representative requests during this analysis included the following, paraphrased from my interactions with ChatGPT:
+
+- Explain how to transform the original nested list into a structured data frame.
+- Discuss the variable selection process and the rationale for restricting the analytical period.
+- Explain the differences between Poisson and negative binomial regression and how to assess overdispersion.
+- Assist with the interpretation of regression estimates, confidence intervals, model diagnostics, and sensitivity analysis results.
+
+Throughout this process, I followed my original research proposal and reviewed the results obtained from the actual dataset.

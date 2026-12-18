@@ -1,20 +1,69 @@
 # finalproject
 
-Instructions and template for projects for 2026 HSPH BST260
+## BST 260 Final Project
 
-Your project will be a working GitHub pages site that presents your
-interpretation of features of public health datasets.
+**Xiping Zhang \| Harvard T.H. Chan School of Public Health \| Fall
+2026**
 
-Please see
-[instructions](https://vjcitn.github.io/bst260project-template/articles/instructions.html)
-to set up the infrastructure for your project and to learn about
-available datasets
+This project presents two independent statistical analyses of public
+health datasets using reproducible data science workflows in R. The
+analyses incorporate data preparation, exploratory data analysis,
+regression modeling, statistical inference, model diagnostics, and
+sensitivity analysis.
 
-Please see [project suggestion
-text](https://vjcitn.github.io/bst260project-template/articles/stubs.html)
-for some suggestions of how you might proceed with project work on
-selected datasets. More content will be added to this page in the near
-future.
+The project aims to investigate meaningful statistical associations
+while emphasizing the importance of data provenance, model assumptions,
+and the limitations of observational data.
+
+## Analysis 1: BMI and Systolic Blood Pressure Among U.S. Adults
+
+This analysis examines the association between body mass index (BMI) and
+systolic blood pressure using NHANES data from 2009–2012.
+
+After accounting for demographic and socioeconomic characteristics, BMI
+was positively associated with systolic blood pressure. The association
+also became weaker with increasing age, highlighting the importance of
+considering potential effect modification.
+
+![Estimated BMI associations at selected ages with participant-level
+cluster-robust confidence
+intervals](reference/figures/nhanes-bmi-age.png)
+
+Estimated BMI associations at selected ages with participant-level
+cluster-robust confidence intervals
+
+[Read the full NHANES
+analysis](https://xiping-zhang-0708.github.io/finalproject/articles/nhanes-analysis.html)
+
+## Analysis 2: Foodborne and Waterborne Disease Outbreaks in the United States
+
+This analysis investigates whether the expected number of reported
+illnesses per outbreak differs between foodborne and waterborne
+transmission modes using CDC outbreak surveillance data.
+
+The primary adjusted negative binomial model did not identify a
+statistically significant difference during 2009–2023. However,
+sensitivity analyses revealed that the estimated association was
+influenced by exceptionally large outbreaks and the inclusion of earlier
+surveillance records.
+
+![Sensitivity of the estimated association between transmission mode and
+outbreak size](reference/figures/outbreak-sensitivity.png)
+
+Sensitivity of the estimated association between transmission mode and
+outbreak size
+
+[Read the full outbreak
+analysis](https://xiping-zhang-0708.github.io/finalproject/articles/outbreak-analysis.html)
+
+## Project Resources
+
+- [Original project
+  proposal](https://xiping-zhang-0708.github.io/finalproject/articles/proposal.html)
+- [GitHub repository](https://github.com/xiping-zhang-0708/finalproject)
+
+The analysis source files and reproducible R code are available in the
+`vignettes` directory of the GitHub repository.
 
 # Package index
 
@@ -32,11 +81,14 @@ future.
 
 # Articles
 
-### All vignettes
+### Statistical Analyses
 
-- [Instructions for BST260 projects,
-  2026](https://xiping-zhang-0708.github.io/finalproject/articles/instructions.md):
+- [BMI and Systolic Blood Pressure Among U.S.
+  Adults](https://xiping-zhang-0708.github.io/finalproject/articles/nhanes-analysis.md):
+- [Foodborne and Waterborne Disease Outbreaks in the United
+  States](https://xiping-zhang-0708.github.io/finalproject/articles/outbreak-analysis.md):
+
+### Project Proposal
+
 - [BST 260 Final Project
   Proposal](https://xiping-zhang-0708.github.io/finalproject/articles/proposal.md):
-- [Stubs for BST260 projects,
-  2026](https://xiping-zhang-0708.github.io/finalproject/articles/stubs.md):
