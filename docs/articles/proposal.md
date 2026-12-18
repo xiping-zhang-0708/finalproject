@@ -450,14 +450,27 @@ Health* 31 (5): 1042–47. <https://doi.org/10.1093/eurpub/ckab107>.
 
 ### AI Assistance
 
+**Model used:** ChatGPT (GPT-6.2).
+
 I used ChatGPT to assist with the writing of this proposal. The project
 ideas, research questions, and overall plan were developed by myself
-based on my previous projects and experience. I provided my initial
-ideas and wording, and ChatGPT helped me polish the English, improve the
-organization, and slightly expand some of the explanations to make them
-clearer and more complete. I reviewed and revised the final content to
-make sure it accurately reflects my own ideas and intentions.
+based on my previous projects and experience. ChatGPT helped me refine
+my wording, improve the organization, and clarify my explanations.
 
 I also used ChatGPT during the revision process to help me identify
 relevant academic references, understand the BibTeX citation format, and
-incorporate the references into my existing proposal.
+incorporate references into my existing proposal.
+
+Representative requests, paraphrased from my interactions with ChatGPT,
+included:
+
+- Help me organize my proposal and refine the writing based on my
+  original research ideas.
+- Help me improve the transitions between different sections of the
+  proposal.
+- Incorporate relevant academic references naturally into my existing
+  writing.
+- Explain how to include academic references using BibTeX in Quarto.
+
+I reviewed and revised the final content to ensure that it accurately
+reflects my research ideas and intentions.
